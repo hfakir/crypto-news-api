@@ -63,6 +63,7 @@ async function scrapeSource(source) {
             const fullUrl = normalizeUrl(href, source.base);
 
             if (!rawTitle || rawTitle.length < 15 || !fullUrl) return;
+            if (fullUrl.includes('/price-indexes/') || fullUrl.includes('/tags/')) return;
             if (seenUrls.has(fullUrl)) return;
 
             const hay = `${rawTitle} ${fullUrl}`.toLowerCase();
