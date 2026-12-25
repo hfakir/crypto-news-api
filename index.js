@@ -12,11 +12,6 @@ const sources = [
         base: 'https://cointelegraph.com'
     },
     {
-        name: 'bitcoinist',
-        address: 'https://bitcoinist.com/category/bitcoin/',
-        base: ''
-    },
-    {
         name: 'newsbtc',
         address: 'https://www.newsbtc.com/news/bitcoin/',
         base: ''
@@ -24,8 +19,9 @@ const sources = [
 ];
 
 const KEYWORDS = ['crypto', 'bitcoin', 'ethereum', 'btc', 'eth', 'blockchain', 'altcoin', 'defi', 'solana'];
+const BLOCKED_PATHS = ['/price-indexes/', '/tags/', '/currencies/', '/author/', '/press-releases/', '/about/', '/best-'];
 
-// Cache simple f memory (60 seconds) bach n-tfadaw rate-limiting
+// Cache simple f memory (60 seconds)
 let cache = {
     timestamp: 0,
     articles: []
@@ -63,7 +59,7 @@ async function scrapeSource(source) {
             const fullUrl = normalizeUrl(href, source.base);
 
             if (!rawTitle || rawTitle.length < 15 || !fullUrl) return;
-            if (fullUrl.includes('/price-indexes/') || fullUrl.includes('/tags/')) return;
+            if (BLOCKED_PATHS.some((path) => fullUrl.includes(path))) return;
             if (seenUrls.has(fullUrl)) return;
 
             const hay = `${rawTitle} ${fullUrl}`.toLowerCase();
@@ -93,7 +89,6 @@ async function getAllArticles(forceRefresh = false) {
     const results = await Promise.all(sources.map((source) => scrapeSource(source)));
     const flat = results.flat();
 
-    // Deduplicate globalement b URL
     const uniqueMap = new Map();
     for (const item of flat) {
         if (!uniqueMap.has(item.url)) {
@@ -122,6 +117,7 @@ app.get('/', (req, res) => {
 app.get('/news', async (req, res) => {
     try {
         const articles = await getAllArticles();
+        res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate');
         res.json({
             count: articles.length,
             articles
@@ -146,6 +142,7 @@ app.get('/news/:sourceId', async (req, res) => {
     try {
         const allArticles = await getAllArticles();
         const filtered = allArticles.filter((a) => a.source === matchedSource.name);
+        res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate');
         res.json({
             source: matchedSource.name,
             count: filtered.length,
