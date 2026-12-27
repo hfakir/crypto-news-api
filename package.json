@@ -1,15 +1,17 @@
 {
   "name": "crypto-news-api",
-  "version": "1.0.0",
-  "description": "",
+  "version": "2.0.0",
+  "description": "ChainBrief API: aggregated, deduplicated crypto news",
+  "author": "Hicham Fakir",
   "main": "index.js",
   "scripts": {
-    "start": "nodemon index.js"
+    "start": "node index.js",
+    "dev": "nodemon index.js",
+    "test": "node --test"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
     "axios": "^1.23.0",
     "cheerio": "^1.2.0",

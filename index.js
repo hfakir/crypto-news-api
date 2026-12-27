@@ -1,158 +1,87 @@
+const { timingSafeEqual } = require('crypto');
 const express = require('express');
-const axios = require('axios');
-const cheerio = require('cheerio');
+const SOURCES = require('./lib/sources');
+const { collect } = require('./lib/feeds');
+const { dedupe } = require('./lib/process');
+const { resolveCoin, SUPPORTED } = require('./lib/coins');
 
-const app = express();
 const PORT = process.env.PORT || 8000;
+const app = express();
+app.disable('x-powered-by');
 
-const sources = [
-    {
-        name: 'cointelegraph',
-        address: 'https://cointelegraph.com/tags/bitcoin',
-        base: 'https://cointelegraph.com'
-    },
-    {
-        name: 'newsbtc',
-        address: 'https://www.newsbtc.com/news/bitcoin/',
-        base: ''
-    }
-];
+app.use((req, res, next) => {
+    res.set({
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Content-Type, X-RapidAPI-Key, X-RapidAPI-Host',
+        'Access-Control-Allow-Methods': 'GET, OPTIONS',
+        'Access-Control-Expose-Headers': 'X-Source-Health',
+    });
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
 
-const KEYWORDS = ['crypto', 'bitcoin', 'ethereum', 'btc', 'eth', 'blockchain', 'altcoin', 'defi', 'solana'];
-const BLOCKED_PATHS = ['/price-indexes/', '/tags/', '/currencies/', '/author/', '/press-releases/', '/about/', '/best-'];
-
-// Cache simple f memory (60 seconds)
-let cache = {
-    timestamp: 0,
-    articles: []
-};
-const CACHE_TTL_MS = 60 * 1000;
-
-function normalizeUrl(href, base) {
-    if (!href) return null;
-    const cleanHref = href.trim();
-    if (cleanHref.startsWith('http://') || cleanHref.startsWith('https://')) {
-        return cleanHref;
-    }
-    if (!base) return null;
-    return `${base.replace(/\/+$/, '')}/${cleanHref.replace(/^\/+/, '')}`;
-}
-
-async function scrapeSource(source) {
-    const articles = [];
-    try {
-        const response = await axios.get(source.address, {
-            timeout: 10000,
-            headers: {
-                'User-Agent':
-                    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-                'Accept-Language': 'en-US,en;q=0.9'
-            }
-        });
-
-        const $ = cheerio.load(response.data);
-        const seenUrls = new Set();
-
-        $('a').each((_, el) => {
-            const rawTitle = $(el).text().replace(/\s+/g, ' ').trim();
-            const href = $(el).attr('href');
-            const fullUrl = normalizeUrl(href, source.base);
-
-            if (!rawTitle || rawTitle.length < 15 || !fullUrl) return;
-            if (BLOCKED_PATHS.some((path) => fullUrl.includes(path))) return;
-            if (seenUrls.has(fullUrl)) return;
-
-            const hay = `${rawTitle} ${fullUrl}`.toLowerCase();
-            const matchesKeyword = KEYWORDS.some((kw) => hay.includes(kw));
-
-            if (matchesKeyword) {
-                seenUrls.add(fullUrl);
-                articles.push({
-                    title: rawTitle,
-                    url: fullUrl,
-                    source: source.name
-                });
-            }
-        });
-    } catch (err) {
-        console.error(`Error scraping ${source.name}:`, err.message);
-    }
-    return articles;
-}
-
-async function getAllArticles(forceRefresh = false) {
-    const now = Date.now();
-    if (!forceRefresh && cache.articles.length > 0 && now - cache.timestamp < CACHE_TTL_MS) {
-        return cache.articles;
-    }
-
-    const results = await Promise.all(sources.map((source) => scrapeSource(source)));
-    const flat = results.flat();
-
-    const uniqueMap = new Map();
-    for (const item of flat) {
-        if (!uniqueMap.has(item.url)) {
-            uniqueMap.set(item.url, item);
+    // Enforced only when RAPIDAPI_PROXY_SECRET is set.
+    const secret = process.env.RAPIDAPI_PROXY_SECRET;
+    if (secret) {
+        const given = Buffer.from(req.get('X-RapidAPI-Proxy-Secret') || '');
+        const expected = Buffer.from(secret);
+        if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+            return res.status(403).json({ error: 'Access this API through RapidAPI' });
         }
     }
+    next();
+});
 
-    const articles = Array.from(uniqueMap.values());
-    cache = { timestamp: now, articles };
-    return articles;
-}
-
-// GET /
 app.get('/', (req, res) => {
     res.json({
-        message: 'Welcome to my Crypto News API',
-        endpoints: {
-            allNews: '/news',
-            bySource: '/news/:sourceId',
-            availableSources: sources.map((s) => s.name)
-        }
+        name: 'ChainBrief API',
+        version: '2.0.0',
+        endpoints: ['/news', '/news/:sourceId'],
+        sources: SOURCES.map((s) => s.id),
+        coins: SUPPORTED,
     });
 });
 
-// GET /news
-app.get('/news', async (req, res) => {
-    try {
-        const articles = await getAllArticles();
-        res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate');
-        res.json({
-            count: articles.length,
-            articles
-        });
-    } catch (err) {
-        res.status(500).json({ error: 'Failed to fetch crypto news' });
-    }
-});
-
-// GET /news/:sourceId
-app.get('/news/:sourceId', async (req, res) => {
-    const sourceId = req.params.sourceId.toLowerCase();
-    const matchedSource = sources.find((s) => s.name.toLowerCase() === sourceId);
-
-    if (!matchedSource) {
-        return res.status(404).json({
-            error: `Source "${req.params.sourceId}" not found`,
-            availableSources: sources.map((s) => s.name)
-        });
+async function sendNews(req, res, sources) {
+    let coin = null;
+    if (req.query.coin !== undefined) {
+        coin = typeof req.query.coin === 'string' ? resolveCoin(req.query.coin) : null;
+        if (!coin) return res.status(400).json({ error: 'Unsupported coin', supported: SUPPORTED });
     }
 
-    try {
-        const allArticles = await getAllArticles();
-        const filtered = allArticles.filter((a) => a.source === matchedSource.name);
-        res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate');
-        res.json({
-            source: matchedSource.name,
-            count: filtered.length,
-            articles: filtered
-        });
-    } catch (err) {
-        res.status(500).json({ error: 'Failed to fetch source news' });
+    const { articles, health } = await collect(sources);
+    res.set('X-Source-Health', Object.entries(health).map(([id, h]) => `${id}=${h.status}`).join(','));
+
+    if (Object.values(health).every((h) => h.status === 'down')) {
+        return res.status(502).json({ error: 'No news source is reachable', source_health: health });
     }
+
+    let result = dedupe(articles);
+    if (coin) result = result.filter((a) => a.coins.includes(coin));
+
+    // A bare array keeps v1 clients working; ?meta=true adds source health.
+    if (req.query.meta === 'true') {
+        return res.json({ count: result.length, source_health: health, articles: result });
+    }
+    res.json(result);
+}
+
+app.get('/news', (req, res) => sendNews(req, res, SOURCES));
+
+app.get('/news/:sourceId', (req, res) => {
+    const source = SOURCES.find((s) => s.id === req.params.sourceId.toLowerCase());
+    if (!source) {
+        return res.status(404).json({ error: 'Unknown source', sources: SOURCES.map((s) => s.id) });
+    }
+    return sendNews(req, res, [source]);
 });
 
-app.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+app.use((req, res) => res.status(404).json({ error: 'Not found' }));
+app.use((err, req, res, next) => {
+    console.error(err);
+    res.status(500).json({ error: 'Internal server error' });
 });
+
+// Vercel imports the app; `node index.js` listens locally.
+if (require.main === module) {
+    app.listen(PORT, () => console.log(`ChainBrief API on port ${PORT}`));
+}
+module.exports = app;
