@@ -4,6 +4,7 @@ const SOURCES = require('./lib/sources');
 const { collect } = require('./lib/feeds');
 const { dedupe } = require('./lib/process');
 const { resolveCoin, SUPPORTED } = require('./lib/coins');
+const { supabase } = require('./lib/db');
 
 const PORT = process.env.PORT || 8000;
 const app = express();
@@ -40,6 +41,45 @@ app.get('/', (req, res) => {
     });
 });
 
+async function readFromDb(sourceIds, coin) {
+    let query = supabase
+        .from('articles')
+        .select('*')
+        .order('published_at', { ascending: false })
+        .limit(100);
+
+    if (sourceIds && sourceIds.length) {
+        query = query.in('source', sourceIds);
+    }
+    if (coin) {
+        query = query.contains('coins', [coin]);
+    }
+
+    const { data: articles, error: aErr } = await query;
+    if (aErr) throw aErr;
+
+    let healthQuery = supabase.from('source_health').select('*');
+    if (sourceIds && sourceIds.length) {
+        healthQuery = healthQuery.in('source_id', sourceIds);
+    }
+    const { data: healthRows, error: hErr } = await healthQuery;
+    if (hErr) throw hErr;
+
+    const health = {};
+    for (const row of healthRows || []) {
+        health[row.source_id] = {
+            status: row.status,
+            feed: row.feed,
+            count: row.count,
+            latency_ms: row.latency_ms,
+            error: row.last_error || undefined,
+            fetched_at: row.fetched_at,
+        };
+    }
+
+    return { articles: articles || [], health };
+}
+
 async function sendNews(req, res, sources) {
     let coin = null;
     if (req.query.coin !== undefined) {
@@ -47,17 +87,35 @@ async function sendNews(req, res, sources) {
         if (!coin) return res.status(400).json({ error: 'Unsupported coin', supported: SUPPORTED });
     }
 
-    const { articles, health } = await collect(sources);
-    res.set('X-Source-Health', Object.entries(health).map(([id, h]) => `${id}=${h.status}`).join(','));
+    let result;
+    let health;
 
-    if (Object.values(health).every((h) => h.status === 'down')) {
-        return res.status(502).json({ error: 'No news source is reachable', source_health: health });
+    if (supabase) {
+        try {
+            const dbData = await readFromDb(sources.map((s) => s.id), coin);
+            result = dbData.articles;
+            health = dbData.health;
+        } catch (err) {
+            console.error('Supabase read error, falling back to live feeds:', err.message);
+        }
     }
 
-    let result = dedupe(articles);
-    if (coin) result = result.filter((a) => a.coins.includes(coin));
+    // Fallback to live RSS feeds if DB is unavailable or empty
+    if (!result || !result.length) {
+        const live = await collect(sources);
+        health = live.health;
+        if (Object.values(health).every((h) => h.status === 'down')) {
+            return res.status(502).json({ error: 'No news source is reachable', source_health: health });
+        }
+        result = dedupe(live.articles);
+        if (coin) result = result.filter((a) => a.coins.includes(coin));
+    }
 
-    // A bare array keeps v1 clients working; ?meta=true adds source health.
+    res.set(
+        'X-Source-Health',
+        Object.entries(health).map(([id, h]) => `${id}=${h.status}`).join(',')
+    );
+
     if (req.query.meta === 'true') {
         return res.json({ count: result.length, source_health: health, articles: result });
     }
