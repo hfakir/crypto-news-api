@@ -4,7 +4,7 @@ const SOURCES = require('./lib/sources');
 const { collect } = require('./lib/feeds');
 const { dedupe } = require('./lib/process');
 const { resolveCoin, SUPPORTED } = require('./lib/coins');
-const { supabase } = require('./lib/db');
+const { getSupabase } = require('./lib/db');
 
 const PORT = process.env.PORT || 8000;
 const app = express();
@@ -41,8 +41,8 @@ app.get('/', (req, res) => {
     });
 });
 
-async function readFromDb(sourceIds, coin) {
-    let query = supabase
+async function readFromDb(sb, sourceIds, coin) {
+    let query = sb
         .from('articles')
         .select('*')
         .order('published_at', { ascending: false })
@@ -58,7 +58,7 @@ async function readFromDb(sourceIds, coin) {
     const { data: articles, error: aErr } = await query;
     if (aErr) throw aErr;
 
-    let healthQuery = supabase.from('source_health').select('*');
+    let healthQuery = sb.from('source_health').select('*');
     if (sourceIds && sourceIds.length) {
         healthQuery = healthQuery.in('source_id', sourceIds);
     }
@@ -90,9 +90,10 @@ async function sendNews(req, res, sources) {
     let result;
     let health;
 
-    if (supabase) {
+    const sb = getSupabase();
+    if (sb) {
         try {
-            const dbData = await readFromDb(sources.map((s) => s.id), coin);
+            const dbData = await readFromDb(sb, sources.map((s) => s.id), coin);
             result = dbData.articles;
             health = dbData.health;
         } catch (err) {
