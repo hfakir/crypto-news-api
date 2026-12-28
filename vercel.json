@@ -1,14 +1,9 @@
 {
   "version": 2,
-  "builds": [
-    { "src": "index.js", "use": "@vercel/node" },
-    { "src": "api/ingest.js", "use": "@vercel/node" }
-  ],
-  "routes": [
-    { "src": "/api/ingest", "dest": "api/ingest.js" },
-    { "src": "/(.*)", "dest": "index.js" }
-  ],
   "crons": [
-    { "path": "/api/ingest", "schedule": "0 0 * * *" }
+    {
+      "path": "/api/ingest",
+      "schedule": "0 0 * * *"
+    }
   ]
 }
