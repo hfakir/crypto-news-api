@@ -1,11 +1,12 @@
 const { collect } = require('../lib/feeds');
+const { SOURCES } = require('../lib/sources');
 const { processArticles } = require('../lib/process');
 const { analyzeSentiment, detectPrimaryCoin } = require('../lib/sentiment');
 const { saveArticles, saveSourceHealth } = require('../lib/db');
 
 async function runIngest() {
-  const { items, health } = await collect();
-  const processed = processArticles(items).map((a) => ({
+  const { articles, health } = await collect(SOURCES);
+  const processed = processArticles(articles).map((a) => ({
     ...a,
     primary_coin: detectPrimaryCoin(a.title, a.coins),
     ...analyzeSentiment(a.title, a.summary),
