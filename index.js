@@ -16,12 +16,14 @@ app.use((req, res, next) => {
         'Access-Control-Allow-Headers': 'Content-Type, X-RapidAPI-Key, X-RapidAPI-Host',
         'Access-Control-Allow-Methods': 'GET, OPTIONS',
         'Access-Control-Expose-Headers': 'X-Source-Health',
+        'X-Content-Type-Options': 'nosniff',
     });
     if (req.method === 'OPTIONS') return res.sendStatus(204);
 
     // Enforced only when RAPIDAPI_PROXY_SECRET is set.
+    // Allow '/' for RapidAPI daily health check.
     const secret = process.env.RAPIDAPI_PROXY_SECRET;
-    if (secret) {
+    if (secret && req.path !== '/') {
         const given = Buffer.from(req.get('X-RapidAPI-Proxy-Secret') || '');
         const expected = Buffer.from(secret);
         if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
@@ -112,10 +114,10 @@ async function sendNews(req, res, sources) {
         if (coin) result = result.filter((a) => a.coins.includes(coin));
     }
 
-    res.set(
-        'X-Source-Health',
-        Object.entries(health).map(([id, h]) => `${id}=${h.status}`).join(',')
-    );
+    res.set({
+        'X-Source-Health': Object.entries(health).map(([id, h]) => `${id}=${h.status}`).join(','),
+        'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=30',
+    });
 
     if (req.query.meta === 'true') {
         return res.json({ count: result.length, source_health: health, articles: result });
