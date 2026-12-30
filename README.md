@@ -4,7 +4,7 @@
 ![Express](https://img.shields.io/badge/Express-000000?logo=express&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white)
 
-Crypto news from media outlets and official project blogs as one deduplicated JSON feed, filterable by coin.
+Crypto news from media outlets and official project blogs as one deduplicated JSON feed, filterable by coin, with built-in coin tagging and sentiment analysis.
 
 ```
 GET /news?coin=btc
@@ -18,7 +18,11 @@ GET /news?coin=btc
     "url": "https://cointelegraph.com/news/example-article",
     "source": "cointelegraph",
     "source_type": "media",
-    "coins": ["BTC"],
+    "primary_coin": "BTC",
+    "coins": "BTC",
+    "sentiment_label": "positive",
+    "sentiment_score": 0.72,
+    "sentiment_confidence": 0.85,
     "summary": "A short, plain-text snippet from the feed…",
     "published_at": "2026-12-27T09:00:00.000Z",
     "received_at": "2026-12-27T09:01:12.480Z"
@@ -52,7 +56,7 @@ Coins: BTC, ETH, SOL, XRP, BNB, ADA, DOGE, AVAX, LINK, DOT, TRX, TON, LTC, SHIB.
     "cointelegraph": { "status": "ok", "feed": "primary", "count": 28, "latency_ms": 412, "fetched_at": "2026-12-27T09:01:12.480Z" },
     "decrypt": { "status": "down", "error": "HTTP 429", "count": 0, "latency_ms": 230, "fetched_at": null }
   },
-  "articles": ["…same objects as above"]
+  "articles": "…same objects as above"
 }
 ```
 
@@ -60,14 +64,18 @@ Coins: BTC, ETH, SOL, XRP, BNB, ADA, DOGE, AVAX, LINK, DOT, TRX, TON, LTC, SHIB.
 
 ### Fields
 
-| Field          | Notes                                                           |
-| -------------- | --------------------------------------------------------------- |
-| `id`           | Hash of the normalized URL                                      |
-| `source_type`  | `media` or `official_blog`                                      |
-| `coins`        | Detected tickers, may be empty                                  |
-| `summary`      | Plain text, may be `null`                                       |
-| `published_at` | UTC time from the source, may be `null`                         |
-| `received_at`  | UTC time this server instance first saw it; resets on cold start |
+| Field                  | Notes                                                           |
+| ---------------------- | --------------------------------------------------------------- |
+| `id`                   | Hash of the normalized URL                                      |
+| `source_type`          | `media` or `official_blog`                                      |
+| `primary_coin`         | Main detected coin ticker, may be `null`                        |
+| `coins`                | Detected tickers, may be empty                                  |
+| `sentiment_label`      | Sentiment classification (`positive`, `negative`, `neutral`)    |
+| `sentiment_score`      | Sentiment polarity score                                        |
+| `sentiment_confidence` | Confidence score for the sentiment analysis                     |
+| `summary`              | Plain text, may be `null`                                       |
+| `published_at`         | UTC time from the source, may be `null`                         |
+| `received_at`          | UTC time this server instance first saw it; resets on cold start |
 
 ### Errors
 
@@ -122,14 +130,15 @@ Import the repository in Vercel, or run `npx vercel --prod`. The Express app is 
 
 ## RapidAPI
 
-| Plan | Quota              |
-| ---- | ------------------ |
-| Free | 500 requests/month |
-| Pro  | Paid tier          |
+Try it live on RapidAPI: [ChainBrief API on RapidAPI](https://rapidapi.com/hfakir-_Vw8L47y4/api/chainbrief-api)
+
+| Plan | Quota                          |
+| ---- | ------------------------------ |
+| Free | 1,000 requests/month           |
+| Pro  | 20,000 requests/month ($19/mo) |
 
 ## Contact
 
 **Hicham Fakir**
 
-- LinkedIn: [hichamfakir](https://www.linkedin.com/in/hichamfakir)
 - Email: `fakirrhicham@gmail.com`
