@@ -4,6 +4,8 @@
 ![Express](https://img.shields.io/badge/Express-000000?logo=express&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Vercel-000000?logo=vercel&logoColor=white)
 
+![ChainBrief API RapidAPI Response](rapidapi-response.png)
+
 Crypto news from media outlets and official project blogs as one deduplicated JSON feed, filterable by coin, with built-in coin tagging and sentiment analysis.
 
 ```
